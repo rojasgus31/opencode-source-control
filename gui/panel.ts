@@ -3,7 +3,7 @@ import { getLog, getStatus, getBranches } from "./git/read"
 import { getWorkingDiffstat, totalDiffstat } from "./git/diffstat"
 import type { FileDiffStat } from "./git/diffstat"
 import { commitButtonLabel, commitButtonHelp, countChanges } from "./pill"
-import { buildCommitMessage, subjectProblem } from "./commit-message"
+import { buildCommitMessage, subjectProblem, SUBJECT_LIMIT } from "./commit-message"
 import { commitPrompt, runArgs, parseRunText, parseGenerated } from "./commit-ai"
 import { parseIgnore, addIgnoreRule, removeIgnoreRule, ruleSuggestions, readIgnoreFile } from "./gitignore"
 import { avatarUrl, avatarTint, initials } from "./avatar"
@@ -1521,7 +1521,7 @@ export function registerSourceControlPanel(ctx: any) {
   ctx.AddDialog({
     id: "commit",
     title: "Commit",
-    size: "normal",
+    size: "tall",
     render: (view: any) => {
       const directory = commitTarget
       const status = directory === undefined ? undefined : getRepoCache(cacheStore.Get(), directory).status
@@ -1530,75 +1530,121 @@ export function registerSourceControlPanel(ctx: any) {
       const busy = generating.Get()
       const canCommit = titleEditor.Text().trim() !== "" && !busy
 
+      const length = titleEditor.Text().trim().length
+      const over = length > SUBJECT_LIMIT
+
       return view.Memo(
         "commit-dialog",
         [titleEditor.Version(), bodyEditor.Version(), directory, cacheStore.Version(), generating.Version()].join(":"),
         () =>
-          ui.col({ gap: 10, pad: 4, w: "full" }, [
+          ui.col({ gap: 14, w: "full" }, [
+            // What is about to happen, before the fields that decide how.
             counts === undefined
               ? null
-              : ui.row({ gap: 6, align: "center", w: "full" }, [
-                  ui.icon("branch", { size: 12, color: "avatar-blue" }),
-                  ui.text(
-                    counts.staged > 0
-                      ? `${counts.staged} staged file${counts.staged === 1 ? "" : "s"}`
-                      : `All ${counts.total} change${counts.total === 1 ? "" : "s"} will be staged`,
-                    { size: 12, color: "text-weak", grow: 1, minW: 0, noWrap: true, truncate: true },
-                  ),
-                  ui.text(status?.detached ? "detached HEAD" : status?.branch ?? "", {
-                    size: 12,
-                    weight: "medium",
-                    color: "text-base",
-                    noWrap: true,
-                  }),
-                ]),
+              : ui.frame(
+                  {
+                    direction: "row",
+                    gap: 8,
+                    align: "center",
+                    w: "full",
+                    minW: 0,
+                    px: 10,
+                    h: 34,
+                    radius: 6,
+                    fill: "surface-2",
+                  },
+                  [
+                    ui.icon("branch", { size: 13, color: "avatar-blue" }),
+                    ui.text(status?.detached ? "detached HEAD" : status?.branch ?? "", {
+                      size: 12,
+                      weight: "semibold",
+                      color: "text-base",
+                      noWrap: true,
+                      truncate: true,
+                      minW: 0,
+                    }),
+                    ui.box({ grow: 1, minW: 0 }),
+                    ui.icon(counts.staged > 0 ? "check" : "edit", {
+                      size: 12,
+                      color: counts.staged > 0 ? "status-success" : "status-warning",
+                    }),
+                    ui.text(
+                      counts.staged > 0
+                        ? `${counts.staged} staged`
+                        : `${counts.total} change${counts.total === 1 ? "" : "s"}, all staged first`,
+                      { size: 12, color: "text-weak", noWrap: true, shrink: false },
+                    ),
+                  ],
+                ),
 
-            ui.col({ gap: 4, w: "full" }, [
+            ui.col({ gap: 5, w: "full" }, [
               ui.row({ gap: 6, align: "center", w: "full" }, [
                 ui.text("Title", { size: 11, weight: "semibold", color: "text-weaker" }),
                 ui.box({ grow: 1, minW: 0 }),
-                busy
-                  ? ui.text("Reading the diff…", { size: 11, color: "text-weaker", noWrap: true })
-                  : problem === undefined
-                    ? null
-                    : ui.text(problem, { size: 11, color: canCommit ? "status-warning" : "text-weaker", noWrap: true }),
-                // Writes both fields from the diff, using the app's own model.
-                ui.button({
-                  text: busy ? "Writing…" : "Generate",
-                  icon: "sparkle",
-                  size: "small",
-                  variant: "outline",
-                  disabled: busy || directory === undefined || status?.entries.length === 0,
-                  help: "Write the title and description from the diff, with the app's model",
-                  onPress: () => void generateMessage(directory!),
-                }),
+                // The subject's length, said quietly until it is a problem.
+                length === 0
+                  ? null
+                  : ui.text(`${length}/${SUBJECT_LIMIT}`, {
+                      size: 11,
+                      tabular: true,
+                      color: over ? "status-warning" : "text-weaker",
+                      noWrap: true,
+                    }),
               ].filter(Boolean)),
               ui.field({
                 key: "commit-title",
                 editor: titleEditor,
                 placeholder: "What this commit does, in one line",
                 readOnly: busy,
+                invalid: over,
                 onSubmit: () => submitCommit(),
               }),
-            ]),
+              problem === undefined || length === 0 || over
+                ? null
+                : ui.text(problem, { size: 11, color: "status-warning", px: 2 }),
+            ].filter(Boolean)),
 
-            ui.col({ gap: 4, w: "full" }, [
-              ui.text("Description", { size: 11, weight: "semibold", color: "text-weaker" }),
+            ui.col({ gap: 5, w: "full", grow: 1, minH: 0 }, [
+              ui.row({ gap: 6, align: "center", w: "full" }, [
+                ui.text("Description", { size: 11, weight: "semibold", color: "text-weaker" }),
+                ui.box({ grow: 1, minW: 0 }),
+                ui.text("optional", { size: 11, color: "text-weaker", noWrap: true }),
+              ]),
               ui.field({
                 key: "commit-body",
                 editor: bodyEditor,
                 multiline: true,
-                placeholder: "Why, and anything the title has no room for. Optional.",
+                placeholder: "Why the change was made, and anything the title has no room for.",
                 readOnly: busy,
-                h: 120,
+                h: 140,
                 keys: ["Mod+Enter"],
                 onSubmit: () => submitCommit(),
               }),
             ]),
 
+            // Its own row: it rewrites both fields above, so it belongs under
+            // them rather than beside one of their labels.
+            ui.button({
+              text: busy ? "Writing the message…" : "Write both from the diff",
+              icon: "sparkle",
+              size: "small",
+              variant: "outline",
+              w: "full",
+              disabled: busy || directory === undefined || status?.entries.length === 0,
+              help: busy ? undefined : "Reads the patch this commit will contain, with the app's own model",
+              onPress: () => void generateMessage(directory!),
+            }),
+
+            ui.divider(),
             ui.row({ gap: 8, w: "full", align: "center" }, [
-              ui.text("Enter commits · Mod+Enter from the description", { size: 11, color: "text-weaker" }),
-              ui.box({ grow: 1, minW: 0 }),
+              ui.text(busy ? "The fields are held while it writes" : "Enter commits · Mod+Enter from the description", {
+                size: 11,
+                color: "text-weaker",
+                grow: 1,
+                minW: 0,
+                noWrap: true,
+                truncate: true,
+              }),
               ui.button({ text: "Cancel", size: "small", variant: "ghost-muted", onPress: () => Dialog.Close() }),
               ui.button({
                 text: "Commit",
@@ -1606,7 +1652,7 @@ export function registerSourceControlPanel(ctx: any) {
                 size: "small",
                 variant: "primary",
                 disabled: !canCommit,
-                help: canCommit ? undefined : "A title is required",
+                help: canCommit ? undefined : busy ? "Waiting for the message" : "A title is required",
                 onPress: () => submitCommit(),
               }),
             ]),

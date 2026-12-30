@@ -4,8 +4,7 @@ A Source Control panel for the OpenCode Desktop app: the commit graph, the worki
 tree and the git actions you reach for, drawn in your own theme rather than a
 second window's.
 
-> Status: the local-git half works. GitHub pull requests, issues and checks are
-> next and are not here yet.
+> Status: local git and pull-request review work. Issues are next.
 
 ## What it does
 
@@ -40,6 +39,17 @@ confirmation, and cherry-pick, revert or reset from a commit's context menu.
 cover it — the file, every file of its kind, the folder holding it — each
 anchored to the repository root. The panel shows the file as it reads, comments
 in place, and any rule can be removed on its own.
+
+**Pull requests**, in a panel of their own. Every open one with its author's
+face, its branches, its review decision and its checks, each reading as what it
+is rather than as GitHub's constants. Open one and you get its description, its
+changed files — the same rows, the same lazy per-file diffs — and the whole
+conversation: every review and comment, with who left it and what they decided.
+
+Then review it without leaving the editor: **Approve**, **Request changes**,
+**Review comment** (a review that neither approves nor blocks) or a plain
+**Comment** on the conversation. Requesting changes asks first, since it blocks
+the pull request. A draft takes no review and says so rather than failing.
 
 **A pill above the composer** with the branch, what there is to pull and push,
 and a popover grouping the changes as Staged, Changed and Untracked, with the
@@ -94,9 +104,11 @@ or to run them through a leaner agent, give the plugin entry its options:
   re-read per press, so it is cheap but not free.
 - **Two capabilities**, which the app will ask you to grant: `process`, to run
   git at all, and `workspace-write`, to write `.gitignore`.
-- **[`gh`](https://cli.github.com) (optional)** — only to resolve commit authors'
-  avatars. Without it, and for any author GitHub cannot attribute, you get an
-  initials circle in a colour of your theme.
+- **[`gh`](https://cli.github.com), signed in** (`gh auth login`) — for the Pull
+  Requests panel, and to resolve commit authors' avatars. Without it the panel
+  says so, and commit authors fall back to an initials circle in a colour of
+  your theme. No token is stored by this plugin; every GitHub call goes through
+  your own `gh`.
 
 ## Privacy
 
@@ -108,7 +120,7 @@ it. No token is stored by this plugin, and nothing is sent anywhere else.
 ## Development
 
 ```sh
-bun test gui          # 337 tests
+bun test gui          # 382 tests
 ```
 
 Types come from the host, so `tsc` reports errors for the injected globals; a
@@ -120,7 +132,8 @@ bun -e 'new Bun.Transpiler({loader:"ts"}).transformSync(await Bun.file("gui/pane
 
 The pure logic — parsing git's output, laying out lanes, wording, formatting — is
 tested; the rendering is not, since it takes a running host to see. `gui/git/`
-runs and parses git, `gui/graph/` lays out the lanes, `gui/panel.ts` draws.
+runs and parses git and `gh`, `gui/graph/` lays out the lanes, `gui/panel.ts`
+draws the graph and `gui/pulls.ts` the pull requests.
 
 ## Licence
 

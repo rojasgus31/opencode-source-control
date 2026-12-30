@@ -1,6 +1,7 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
 import { registerSourceControlPanel } from "./panel"
+import { registerPullsPanel } from "./pulls"
 import { getRepoCache } from "./cache"
 import {
   pillLabel,
@@ -34,6 +35,9 @@ function splitPath(path: string): { dir: string; file: string; folder: boolean }
 export default plugin.defineWindow((ctx: any) => {
   const { cacheStore, refresh, push, pull, startPolling, startCommit, startCommitWithMessage, avatarFor, avatarLoadState } =
     registerSourceControlPanel(ctx)
+  // After the panel, so the editors each half creates keep their order across
+  // a hot reload: the n-th editor is the n-th field.
+  registerPullsPanel(ctx)
   const Layout = ctx.GetService("Layout")
 
   /** One file: what kind of change, what kind of file, and by how much. */
@@ -233,6 +237,14 @@ export default plugin.defineWindow((ctx: any) => {
               variant: "ghost-muted",
               grow: 1,
               onPress: () => Layout.OpenPanel("main"),
+            }),
+            ui.button({
+              text: "Pull Requests",
+              icon: "pull-request",
+              size: "small",
+              variant: "ghost-muted",
+              grow: 1,
+              onPress: () => Layout.OpenPanel("pulls"),
             }),
             ui.button({
               text: "Refresh",
