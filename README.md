@@ -1,0 +1,101 @@
+# Source Control for OpenCode
+
+A Source Control panel for the OpenCode Desktop app: the commit graph, the working
+tree and the git actions you reach for, drawn in your own theme rather than a
+second window's.
+
+> Status: the local-git half works. GitHub pull requests, issues and checks are
+> next and are not here yet.
+
+## What it does
+
+**The graph.** Every branch gets a lane, every lane a colour from your theme's
+own palette, and a legend above the table names each lane after the branch at its
+tip — so a commit in the middle of the list still says which branch it is on. The
+lines are squared rather than curved, as VS Code's graph draws them.
+
+**A commit.** Click one and its row becomes its detail: the subject, the
+description, the author's face and the refs it carries. Its files are listed with
+their status, their type icon and their `+N −M`, and a file's diff loads only when
+you open it — never the whole commit upfront. Hovering a row gives the same thing
+as a card, for when you only want to look.
+
+**The working tree.** Stage and unstage a file or everything, discard, and commit
+through a dialog that takes a **title and a description** — assembled into the
+shape `git log` reads back. It tells you what it will commit before it does: the
+staged count, or that it will stage everything first, and which branch it lands
+on.
+
+**Branches and remotes.** Switch, create, delete, pull, push, force-push with a
+confirmation, and cherry-pick, revert or reset from a commit's context menu.
+
+**.gitignore.** An untracked file offers to be ignored, with the rules that would
+cover it — the file, every file of its kind, the folder holding it — each
+anchored to the repository root. The panel shows the file as it reads, comments
+in place, and any rule can be removed on its own.
+
+**A pill above the composer** with the branch, what there is to pull and push,
+and a popover grouping the changes as Staged, Changed and Untracked, with the
+latest commit beneath them.
+
+## Install
+
+Add the package to your `opencode.json`:
+
+```json
+{
+  "plugins": [
+    "opencode-source-control@git+https://github.com/rojasgus31/opencode-source-control.git"
+  ]
+}
+```
+
+Then restart OpenCode Desktop. The panel appears as **Source Control** in the
+session's side region, and a branch pill above the composer.
+
+To work on it instead, clone it anywhere and point at the folder:
+
+```json
+{
+  "plugins": ["/absolute/path/to/opencode-source-control"]
+}
+```
+
+### What it needs
+
+- **OpenCode Desktop** — the panel is a GUI plugin and does nothing in the TUI.
+- **git** on your `PATH`. Every read is a plain `git` invocation; nothing is
+  reimplemented.
+- **Two capabilities**, which the app will ask you to grant: `process`, to run
+  git at all, and `workspace-write`, to write `.gitignore`.
+- **[`gh`](https://cli.github.com) (optional)** — only to resolve commit authors'
+  avatars. Without it, and for any author GitHub cannot attribute, you get an
+  initials circle in a colour of your theme.
+
+## Privacy
+
+Everything runs locally. The one network call is `gh api
+repos/{owner}/{repo}/commits` to resolve avatars, through your own signed-in
+`gh`; each commit is looked up once and remembered, so polling does not repeat
+it. No token is stored by this plugin, and nothing is sent anywhere else.
+
+## Development
+
+```sh
+bun test gui          # 316 tests
+```
+
+Types come from the host, so `tsc` reports errors for the injected globals; a
+transpile check is the useful one:
+
+```sh
+bun -e 'new Bun.Transpiler({loader:"ts"}).transformSync(await Bun.file("gui/panel.ts").text())'
+```
+
+The pure logic — parsing git's output, laying out lanes, wording, formatting — is
+tested; the rendering is not, since it takes a running host to see. `gui/git/`
+runs and parses git, `gui/graph/` lays out the lanes, `gui/panel.ts` draws.
+
+## Licence
+
+MIT.

@@ -1,0 +1,11 @@
+id = "github-panel"
+name = "Source Control"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.ts"
+homepage = "https://github.com/rojasgus31/opencode-source-control"
+license = "MIT"
+capabilities = ["process", "workspace-write"]
+
+[[stores]]
+name = "repo-cache"

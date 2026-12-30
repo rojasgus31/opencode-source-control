@@ -1,0 +1,23 @@
+{
+  "name": "opencode-source-control",
+  "version": "0.1.0",
+  "description": "A Source Control panel for OpenCode Desktop: a themed commit graph and local git actions",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/rojasgus31/opencode-source-control",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rojasgus31/opencode-source-control.git"
+  },
+  "keywords": ["opencode", "opencode-plugin", "git", "source-control", "commit-graph"],
+  "exports": {
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": ["gui"],
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
