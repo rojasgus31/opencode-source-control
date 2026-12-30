@@ -90,6 +90,7 @@ export function registerSourceControlPanel(ctx: any) {
   const Images = ctx.GetService("Images")
   const Workspace = ctx.GetService("Workspace")
   const Menu = ctx.GetService("Menu")
+  const Layout = ctx.GetService("Layout")
   const System = ctx.GetService("System")
   const exec: GitExecutor = createHostExecutor(ctx)
   const run = createRunner(ctx)
@@ -170,9 +171,9 @@ export function registerSourceControlPanel(ctx: any) {
   }
 
   /**
-   * Asks for a message and commits. With nothing staged but changes present it
-   * offers to stage everything first, which is what the composer pill needs:
-   * it has no file list of its own to stage from.
+   * The message is written in the panel, beneath the files it describes, so
+   * this only has to put the panel and the caret where they can be seen. The
+   * composer pill has no room for a field of its own.
    */
   function startCommit(directory: string) {
     const status = getRepoCache(cacheStore.Get(), directory).status
@@ -181,11 +182,91 @@ export function registerSourceControlPanel(ctx: any) {
       return
     }
 
-    commitTarget = directory
-    titleEditor.SetText("")
-    bodyEditor.SetText("")
-    Dialog.Open("commit")
+    Layout.OpenPanel("main")
     titleEditor.Focus()
+  }
+
+  /**
+   * Where the commit is written: under the files it describes, in the card
+   * that commits it. It was a dialog, which hid the very list the message was
+   * about behind itself.
+   */
+  function renderComposer(directory: string, status: GitStatus) {
+    const nothing = status.entries.length === 0
+    const busy = generating.Get()
+    const title = titleEditor.Text().trim()
+    const length = title.length
+    const over = length > SUBJECT_LIMIT
+    const problem = subjectProblem(titleEditor.Text())
+    const canCommit = title !== "" && !busy && !nothing
+
+    return ui.col({ gap: 6, w: "full", minW: 0 }, [
+      ui.row({ gap: 6, align: "center", w: "full", minW: 0 }, [
+        ui.text("Message", { size: 11, weight: "semibold", color: "text-weaker", noWrap: true }),
+        ui.box({ grow: 1, minW: 0 }),
+        // The subject's length, quiet until it is a problem.
+        length === 0
+          ? null
+          : ui.text(`${length}/${SUBJECT_LIMIT}`, {
+              size: 11,
+              tabular: true,
+              color: over ? "status-warning" : "text-weaker",
+              noWrap: true,
+            }),
+      ].filter(Boolean)),
+
+      ui.field({
+        key: "commit-title",
+        editor: titleEditor,
+        placeholder: nothing ? "Nothing to commit" : "Summary, in one line",
+        readOnly: busy,
+        disabled: nothing,
+        invalid: over,
+        w: "full",
+        onSubmit: () => submitCommit(directory),
+      }),
+
+      ui.field({
+        key: "commit-body",
+        editor: bodyEditor,
+        multiline: true,
+        placeholder: "Why the change was made. Optional.",
+        readOnly: busy,
+        disabled: nothing,
+        h: 76,
+        w: "full",
+        keys: ["Mod+Enter"],
+        onSubmit: () => submitCommit(directory),
+      }),
+
+      problem === undefined || length === 0
+        ? null
+        : ui.text(problem, { size: 11, color: over ? "status-warning" : "text-weaker", px: 2 }),
+
+      ui.row({ gap: 6, w: "full", align: "center" }, [
+        // It rewrites both fields, so it sits under both rather than beside one.
+        ui.button({
+          text: busy ? "Writing…" : "Write from the diff",
+          icon: "sparkle",
+          size: "small",
+          variant: "outline",
+          grow: 1,
+          disabled: busy || nothing,
+          help: busy ? undefined : "Reads the patch this commit will contain, with the app's own model",
+          onPress: () => void generateMessage(directory),
+        }),
+        ui.button({
+          text: commitButtonLabel(status),
+          icon: "check",
+          size: "small",
+          variant: "primary",
+          grow: 1,
+          disabled: !canCommit,
+          help: canCommit ? commitButtonHelp(status) : busy ? "Waiting for the message" : "A summary is required",
+          onPress: () => submitCommit(directory),
+        }),
+      ]),
+    ].filter(Boolean))
   }
 
   // --- .gitignore ----------------------------------------------------------
@@ -344,10 +425,7 @@ export function registerSourceControlPanel(ctx: any) {
   // these are made once, in order, and never inside a render.
   const titleEditor = ctx.CreateEditor("")
   const bodyEditor = ctx.CreateEditor("")
-  /** Which repo the open commit dialog is for. */
-  let commitTarget: string | undefined
-
-  /** True while a model is writing a message, so the dialog can say so. */
+  /** True while a model is writing a message, so the box can say so. */
   const generating = Store.Memory<boolean>("generating", false)
 
   /**
@@ -416,20 +494,20 @@ export function registerSourceControlPanel(ctx: any) {
   }
 
   /** Stages everything first when nothing is staged, then commits. */
-  function submitCommit() {
-    const directory = commitTarget
-    if (directory === undefined) return
-
+  function submitCommit(directory: string) {
     const message = buildCommitMessage(titleEditor.Text(), bodyEditor.Text())
     if (message === "") return
 
     const status = getRepoCache(cacheStore.Get(), directory).status
     const stageEverything = status.entries.every((e) => e.indexStatus === "." || e.indexStatus === "?")
 
-    Dialog.Close()
     void runWriteAction(directory, async () => {
       if (stageEverything) await stageAll(exec, directory)
       await gitCommit(exec, directory, message)
+      // The message described the commit that just landed; the next one needs
+      // its own.
+      titleEditor.SetText("")
+      bodyEditor.SetText("")
     })
   }
 
@@ -1483,14 +1561,7 @@ export function registerSourceControlPanel(ctx: any) {
         ),
         renderStatusEntries(directory, status),
         ui.divider(),
-        ui.button({
-          text: commitButtonLabel(status),
-          icon: "check",
-          variant: "primary",
-          disabled: status.entries.length === 0,
-          help: commitButtonHelp(status),
-          onPress: () => void startCommit(directory),
-        }),
+        renderComposer(directory, status),
       ]),
       card([
         sectionLabel("Sync", "sync", status.ahead + status.behind > 0 ? "avatar-cyan" : "icon-weak"),
@@ -1518,149 +1589,6 @@ export function registerSourceControlPanel(ctx: any) {
     return ui.col({ gap: 12, w: "full" }, cards)
   }
 
-  ctx.AddDialog({
-    id: "commit",
-    title: "Commit",
-    size: "tall",
-    render: (view: any) => {
-      const directory = commitTarget
-      const status = directory === undefined ? undefined : getRepoCache(cacheStore.Get(), directory).status
-      const counts = status === undefined ? undefined : countChanges(status)
-      const problem = subjectProblem(titleEditor.Text())
-      const busy = generating.Get()
-      const canCommit = titleEditor.Text().trim() !== "" && !busy
-
-      const length = titleEditor.Text().trim().length
-      const over = length > SUBJECT_LIMIT
-
-      return view.Memo(
-        "commit-dialog",
-        [titleEditor.Version(), bodyEditor.Version(), directory, cacheStore.Version(), generating.Version()].join(":"),
-        () =>
-          ui.col({ gap: 14, w: "full" }, [
-            // What is about to happen, before the fields that decide how.
-            counts === undefined
-              ? null
-              : ui.frame(
-                  {
-                    direction: "row",
-                    gap: 8,
-                    align: "center",
-                    w: "full",
-                    minW: 0,
-                    px: 10,
-                    h: 34,
-                    radius: 6,
-                    fill: "surface-2",
-                  },
-                  [
-                    ui.icon("branch", { size: 13, color: "avatar-blue" }),
-                    ui.text(status?.detached ? "detached HEAD" : status?.branch ?? "", {
-                      size: 12,
-                      weight: "semibold",
-                      color: "text-base",
-                      noWrap: true,
-                      truncate: true,
-                      minW: 0,
-                    }),
-                    ui.box({ grow: 1, minW: 0 }),
-                    ui.icon(counts.staged > 0 ? "check" : "edit", {
-                      size: 12,
-                      color: counts.staged > 0 ? "status-success" : "status-warning",
-                    }),
-                    ui.text(
-                      counts.staged > 0
-                        ? `${counts.staged} staged`
-                        : `${counts.total} change${counts.total === 1 ? "" : "s"}, all staged first`,
-                      { size: 12, color: "text-weak", noWrap: true, shrink: false },
-                    ),
-                  ],
-                ),
-
-            ui.col({ gap: 5, w: "full" }, [
-              ui.row({ gap: 6, align: "center", w: "full" }, [
-                ui.text("Title", { size: 11, weight: "semibold", color: "text-weaker" }),
-                ui.box({ grow: 1, minW: 0 }),
-                // The subject's length, said quietly until it is a problem.
-                length === 0
-                  ? null
-                  : ui.text(`${length}/${SUBJECT_LIMIT}`, {
-                      size: 11,
-                      tabular: true,
-                      color: over ? "status-warning" : "text-weaker",
-                      noWrap: true,
-                    }),
-              ].filter(Boolean)),
-              ui.field({
-                key: "commit-title",
-                editor: titleEditor,
-                placeholder: "What this commit does, in one line",
-                readOnly: busy,
-                invalid: over,
-                onSubmit: () => submitCommit(),
-              }),
-              problem === undefined || length === 0 || over
-                ? null
-                : ui.text(problem, { size: 11, color: "status-warning", px: 2 }),
-            ].filter(Boolean)),
-
-            ui.col({ gap: 5, w: "full", grow: 1, minH: 0 }, [
-              ui.row({ gap: 6, align: "center", w: "full" }, [
-                ui.text("Description", { size: 11, weight: "semibold", color: "text-weaker" }),
-                ui.box({ grow: 1, minW: 0 }),
-                ui.text("optional", { size: 11, color: "text-weaker", noWrap: true }),
-              ]),
-              ui.field({
-                key: "commit-body",
-                editor: bodyEditor,
-                multiline: true,
-                placeholder: "Why the change was made, and anything the title has no room for.",
-                readOnly: busy,
-                h: 140,
-                keys: ["Mod+Enter"],
-                onSubmit: () => submitCommit(),
-              }),
-            ]),
-
-            // Its own row: it rewrites both fields above, so it belongs under
-            // them rather than beside one of their labels.
-            ui.button({
-              text: busy ? "Writing the message…" : "Write both from the diff",
-              icon: "sparkle",
-              size: "small",
-              variant: "outline",
-              w: "full",
-              disabled: busy || directory === undefined || status?.entries.length === 0,
-              help: busy ? undefined : "Reads the patch this commit will contain, with the app's own model",
-              onPress: () => void generateMessage(directory!),
-            }),
-
-            ui.divider(),
-            ui.row({ gap: 8, w: "full", align: "center" }, [
-              ui.text(busy ? "The fields are held while it writes" : "Enter commits · Mod+Enter from the description", {
-                size: 11,
-                color: "text-weaker",
-                grow: 1,
-                minW: 0,
-                noWrap: true,
-                truncate: true,
-              }),
-              ui.button({ text: "Cancel", size: "small", variant: "ghost-muted", onPress: () => Dialog.Close() }),
-              ui.button({
-                text: "Commit",
-                icon: "check",
-                size: "small",
-                variant: "primary",
-                disabled: !canCommit,
-                help: canCommit ? undefined : busy ? "Waiting for the message" : "A title is required",
-                onPress: () => submitCommit(),
-              }),
-            ]),
-          ].filter(Boolean)),
-      )
-    },
-  })
-
   ctx.AddPanel({
     id: "main",
     title: "Source Control",
@@ -1679,6 +1607,11 @@ export function registerSourceControlPanel(ctx: any) {
         ghAvatars.Version(),
         ignoreByDir.Version(),
         selfIdentity.Version(),
+        // The message box lives in the panel now, so the panel redraws as it
+        // is typed in and while a model writes into it.
+        titleEditor.Version(),
+        bodyEditor.Version(),
+        generating.Version(),
         // An image landing is not a store change, so the memo would hold a
         // frame of placeholders forever without this.
         avatarLoadState(props.directory),
@@ -1720,7 +1653,7 @@ export function registerSourceControlPanel(ctx: any) {
     refresh,
     startPolling,
     startCommit,
-    /** Opens the commit dialog with a message already being written for it. */
+    /** Shows the message box with a message already being written into it. */
     startCommitWithMessage: (directory: string) => {
       startCommit(directory)
       void generateMessage(directory)

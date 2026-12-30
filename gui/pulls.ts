@@ -478,6 +478,7 @@ export function registerPullsPanel(ctx: any) {
           multiline: true,
           placeholder: "What you make of it. Required to request changes or comment.",
           readOnly: busy,
+          w: "full",
           h: 90,
         }),
         ui.row({ gap: 8, w: "full", align: "center" }, [

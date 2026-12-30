@@ -20,13 +20,12 @@ you open it — never the whole commit upfront. Hovering a row gives the same th
 as a card, for when you only want to look.
 
 **The working tree.** Stage and unstage a file or everything, discard, and commit
-through a dialog that takes a **title and a description** — assembled into the
-shape `git log` reads back. It tells you what it will commit before it does: the
-staged count, or that it will stage everything first, and which branch it lands
-on.
+in the box beneath the file list, which takes a **summary and a description** —
+assembled into the shape `git log` reads back. The button says what it will do:
+commit what is staged, or stage everything first when nothing is.
 
-**A message written for you.** Press **Generate** in the commit dialog (or the
-sparkle beside Commit in the pill's popover) and the title and description are
+**A message written for you.** Press **Write from the diff** under the message
+box (or the sparkle beside Commit in the pill's popover) and both fields are
 written from the diff — whatever is staged, or everything when nothing is, which
 is the same choice committing itself makes. It goes through `opencode run`, so it
 uses whichever model and credentials the app is already set to and this plugin

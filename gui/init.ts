@@ -193,17 +193,17 @@ export default plugin.defineWindow((ctx: any) => {
               size: "small",
               variant: "primary",
               disabled: status.entries.length === 0,
-              help: commitButtonHelp(status),
+              help: `${commitButtonHelp(status)} — the message is written in the panel`,
               grow: 1,
               onPress: () => void startCommit(props.directory),
             }),
-            // The same dialog, with its message already being written.
+            // The same box, with its message already being written into it.
             ui.button({
               icon: "sparkle",
               size: "small",
               variant: "outline",
               disabled: status.entries.length === 0,
-              help: "Commit with a message written from the diff",
+              help: "Open it with a message written from the diff",
               onPress: () => startCommitWithMessage(props.directory),
             }),
           ]),
