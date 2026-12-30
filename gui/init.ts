@@ -32,7 +32,7 @@ function splitPath(path: string): { dir: string; file: string; folder: boolean }
 }
 
 export default plugin.defineWindow((ctx: any) => {
-  const { cacheStore, refresh, push, pull, startPolling, startCommit, avatarFor, avatarLoadState } =
+  const { cacheStore, refresh, push, pull, startPolling, startCommit, startCommitWithMessage, avatarFor, avatarLoadState } =
     registerSourceControlPanel(ctx)
   const Layout = ctx.GetService("Layout")
 
@@ -182,16 +182,27 @@ export default plugin.defineWindow((ctx: any) => {
               ]),
 
           ui.divider(),
-          ui.button({
-            text: commitButtonLabel(status),
-            icon: "check",
-            size: "small",
-            variant: "primary",
-            disabled: status.entries.length === 0,
-            help: commitButtonHelp(status),
-            w: "full",
-            onPress: () => void startCommit(props.directory),
-          }),
+          ui.row({ gap: 8, w: "full", align: "center" }, [
+            ui.button({
+              text: commitButtonLabel(status),
+              icon: "check",
+              size: "small",
+              variant: "primary",
+              disabled: status.entries.length === 0,
+              help: commitButtonHelp(status),
+              grow: 1,
+              onPress: () => void startCommit(props.directory),
+            }),
+            // The same dialog, with its message already being written.
+            ui.button({
+              icon: "sparkle",
+              size: "small",
+              variant: "outline",
+              disabled: status.entries.length === 0,
+              help: "Commit with a message written from the diff",
+              onPress: () => startCommitWithMessage(props.directory),
+            }),
+          ]),
           ui.row({ gap: 8, w: "full", align: "center" }, [
             status.behind > 0
               ? ui.button({

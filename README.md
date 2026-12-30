@@ -26,6 +26,13 @@ shape `git log` reads back. It tells you what it will commit before it does: the
 staged count, or that it will stage everything first, and which branch it lands
 on.
 
+**A message written for you.** Press **Generate** in the commit dialog (or the
+sparkle beside Commit in the pill's popover) and the title and description are
+written from the diff — whatever is staged, or everything when nothing is, which
+is the same choice committing itself makes. It goes through `opencode run`, so it
+uses whichever model and credentials the app is already set to and this plugin
+never holds a key. Both fields stay editable; nothing commits until you say so.
+
 **Branches and remotes.** Switch, create, delete, pull, push, force-push with a
 confirmation, and cherry-pick, revert or reset from a commit's context menu.
 
@@ -61,11 +68,30 @@ To work on it instead, clone it anywhere and point at the folder:
 }
 ```
 
+### Options
+
+Generated messages use the app's current model. To spend a cheaper one on them,
+or to run them through a leaner agent, give the plugin entry its options:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "opencode-source-control@git+https://github.com/rojasgus31/opencode-source-control.git",
+      "options": { "model": "anthropic/claude-haiku-5-5", "agent": "build" }
+    }
+  ]
+}
+```
+
 ### What it needs
 
 - **OpenCode Desktop** — the panel is a GUI plugin and does nothing in the TUI.
 - **git** on your `PATH`. Every read is a plain `git` invocation; nothing is
   reimplemented.
+- **`opencode` on your `PATH`** — only for generated commit messages. Each one is
+  one `opencode run --archived` with the diff; the app's cached system prompt is
+  re-read per press, so it is cheap but not free.
 - **Two capabilities**, which the app will ask you to grant: `process`, to run
   git at all, and `workspace-write`, to write `.gitignore`.
 - **[`gh`](https://cli.github.com) (optional)** — only to resolve commit authors'
@@ -82,7 +108,7 @@ it. No token is stored by this plugin, and nothing is sent anywhere else.
 ## Development
 
 ```sh
-bun test gui          # 316 tests
+bun test gui          # 337 tests
 ```
 
 Types come from the host, so `tsc` reports errors for the injected globals; a

@@ -4,6 +4,7 @@ import { getWorkingDiffstat, totalDiffstat } from "./git/diffstat"
 import type { FileDiffStat } from "./git/diffstat"
 import { commitButtonLabel, commitButtonHelp, countChanges } from "./pill"
 import { buildCommitMessage, subjectProblem } from "./commit-message"
+import { commitPrompt, runArgs, parseRunText, parseGenerated } from "./commit-ai"
 import { parseIgnore, addIgnoreRule, removeIgnoreRule, ruleSuggestions, readIgnoreFile } from "./gitignore"
 import { avatarUrl, avatarTint, initials } from "./avatar"
 import {
@@ -345,6 +346,74 @@ export function registerSourceControlPanel(ctx: any) {
   const bodyEditor = ctx.CreateEditor("")
   /** Which repo the open commit dialog is for. */
   let commitTarget: string | undefined
+
+  /** True while a model is writing a message, so the dialog can say so. */
+  const generating = Store.Memory<boolean>("generating", false)
+
+  /**
+   * What the commit will contain, as a patch. Whatever is staged, or
+   * everything when nothing is: the same choice committing itself makes, so
+   * the message describes what actually lands.
+   */
+  async function diffToDescribe(directory: string): Promise<string> {
+    const status = getRepoCache(cacheStore.Get(), directory).status
+    const nothingStaged = status.entries.every((e) => e.indexStatus === "." || e.indexStatus === "?")
+
+    const patch = await exec(
+      nothingStaged
+        ? ["diff", "HEAD", "--no-color", "-M"]
+        : ["diff", "--staged", "--no-color", "-M"],
+      directory,
+    )
+
+    // An untracked file is in no diff, so name it: a new file is often the
+    // whole point of the commit.
+    const untracked = status.entries.filter((e) => e.indexStatus === "?").map((e) => e.path)
+    const named = untracked.length === 0 ? "" : `\n\nNew files:\n${untracked.map((p) => `  ${p}`).join("\n")}`
+
+    return `${patch.stdout}${named}`
+  }
+
+  /**
+   * Asks the app's own model for the message, through `opencode run`: it uses
+   * whichever model and credentials the app is already set to, so this plugin
+   * never holds a key. `model` and `agent` in the plugin's options override it.
+   */
+  async function generateMessage(directory: string) {
+    if (generating.Get()) return
+    generating.Set(true)
+
+    try {
+      const diff = await diffToDescribe(directory)
+      if (diff.trim() === "") {
+        Toast.Info("Source Control", "Nothing to describe")
+        return
+      }
+
+      const status = getRepoCache(cacheStore.Get(), directory).status
+      const branch = status.detached ? "a detached HEAD" : status.branch ?? "no branch"
+      const options = (ctx.options ?? {}) as { model?: string; agent?: string }
+
+      const result = await run("opencode", runArgs(commitPrompt(diff, branch), options), directory)
+      if (result.code !== 0) {
+        Toast.Error("Source Control", result.stderr.trim() || "opencode run failed")
+        return
+      }
+
+      const { title, description } = parseGenerated(parseRunText(result.stdout))
+      if (title === "") {
+        Toast.Error("Source Control", "The model answered with no subject line")
+        return
+      }
+
+      titleEditor.SetText(title)
+      bodyEditor.SetText(description)
+    } catch (err) {
+      Toast.Error("Source Control", err instanceof Error ? err.message : String(err))
+    } finally {
+      generating.Set(false)
+    }
+  }
 
   /** Stages everything first when nothing is staged, then commits. */
   function submitCommit() {
@@ -1458,11 +1527,12 @@ export function registerSourceControlPanel(ctx: any) {
       const status = directory === undefined ? undefined : getRepoCache(cacheStore.Get(), directory).status
       const counts = status === undefined ? undefined : countChanges(status)
       const problem = subjectProblem(titleEditor.Text())
-      const canCommit = titleEditor.Text().trim() !== ""
+      const busy = generating.Get()
+      const canCommit = titleEditor.Text().trim() !== "" && !busy
 
       return view.Memo(
         "commit-dialog",
-        [titleEditor.Version(), bodyEditor.Version(), directory, cacheStore.Version()].join(":"),
+        [titleEditor.Version(), bodyEditor.Version(), directory, cacheStore.Version(), generating.Version()].join(":"),
         () =>
           ui.col({ gap: 10, pad: 4, w: "full" }, [
             counts === undefined
@@ -1487,14 +1557,27 @@ export function registerSourceControlPanel(ctx: any) {
               ui.row({ gap: 6, align: "center", w: "full" }, [
                 ui.text("Title", { size: 11, weight: "semibold", color: "text-weaker" }),
                 ui.box({ grow: 1, minW: 0 }),
-                problem === undefined
-                  ? null
-                  : ui.text(problem, { size: 11, color: canCommit ? "status-warning" : "text-weaker", noWrap: true }),
+                busy
+                  ? ui.text("Reading the diff…", { size: 11, color: "text-weaker", noWrap: true })
+                  : problem === undefined
+                    ? null
+                    : ui.text(problem, { size: 11, color: canCommit ? "status-warning" : "text-weaker", noWrap: true }),
+                // Writes both fields from the diff, using the app's own model.
+                ui.button({
+                  text: busy ? "Writing…" : "Generate",
+                  icon: "sparkle",
+                  size: "small",
+                  variant: "outline",
+                  disabled: busy || directory === undefined || status?.entries.length === 0,
+                  help: "Write the title and description from the diff, with the app's model",
+                  onPress: () => void generateMessage(directory!),
+                }),
               ].filter(Boolean)),
               ui.field({
                 key: "commit-title",
                 editor: titleEditor,
                 placeholder: "What this commit does, in one line",
+                readOnly: busy,
                 onSubmit: () => submitCommit(),
               }),
             ]),
@@ -1506,6 +1589,7 @@ export function registerSourceControlPanel(ctx: any) {
                 editor: bodyEditor,
                 multiline: true,
                 placeholder: "Why, and anything the title has no room for. Optional.",
+                readOnly: busy,
                 h: 120,
                 keys: ["Mod+Enter"],
                 onSubmit: () => submitCommit(),
@@ -1590,6 +1674,11 @@ export function registerSourceControlPanel(ctx: any) {
     refresh,
     startPolling,
     startCommit,
+    /** Opens the commit dialog with a message already being written for it. */
+    startCommitWithMessage: (directory: string) => {
+      startCommit(directory)
+      void generateMessage(directory)
+    },
     avatarFor,
     avatarLoadState,
     push: (directory: string) => runWriteAction(directory, () => push(exec, directory)),
